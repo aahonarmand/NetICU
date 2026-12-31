@@ -11,6 +11,10 @@ struct MenuBarView: View {
         VStack(alignment: .leading, spacing: 0) {
             header
             Divider()
+            if vm.isMonitoring {
+                VerdictCard(verdict: vm.verdict, compact: true)
+                Divider()
+            }
 
             if vm.targets.isEmpty {
                 Text(loc.t("no_monitors"))

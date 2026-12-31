@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Merged with the Info.plist that Xcode generates; holds only what build settings can't express. -->
+<plist version="1.0">
+<dict>
+	<!-- Users can monitor plain-HTTP targets (e.g. port 80), which macOS blocks by default. See SECURITY.md. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>NetICU checks whether your router answers, to tell a Wi-Fi or router problem from an internet problem.</string>
+</dict>
+</plist>

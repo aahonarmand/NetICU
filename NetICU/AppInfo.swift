@@ -3,11 +3,20 @@ import Foundation
 /// App version info — the single source of truth (independent of Xcode project settings).
 /// On every release, update `version` and `changelog` here.
 enum AppInfo {
-    static let version = "1.5.0"
-    static let build = "10"
+    static let version = "1.6.0"
+    static let build = "13"
 
     /// Change history (newest first).
     static let changelog: [(version: String, fa: String, en: String)] = [
+        ("1.6.0",
+         "تشخیص خودکار محل اختلال (مودم، داخلی، بین‌الملل، پراکسی یا یک سرور)، تاریخچه‌ی قطعی‌ها با گزارش روزانه و خروجی CSV، و محاسبه‌ی دقیق‌تر امتیاز، درصد قطعی، هشدار و تشخیص سرور/شبکه. مانیتورهای بدون پراکسی دیگر از پراکسی سیستم رد نمی‌شوند.",
+         "Automatic fault location (router, domestic, international, proxy or a single server), outage history with a daily report and CSV export, and more accurate score, loss, alerts and server/network diagnosis. Monitors without a proxy no longer go through the macOS system proxy."),
+        ("1.5.2",
+         "رفع خطای مانیتورهای http (مثل پورت ۸۰) که همیشه قطع نشان داده می‌شدند.",
+         "Fixed plain-HTTP monitors (e.g. port 80) always showing as down."),
+        ("1.5.1",
+         "نمایش لحظه‌ای پینگ: همیشه نتیجه‌ی آخرین اندازه‌گیری نمایش داده می‌شود، قطعی حدود دو ثانیه پس از بی‌پاسخ ماندن پینگ دیده می‌شود، و هر مانیتور مستقل و طبق بازه‌ی تنظیم‌شده سنجیده می‌شود.",
+         "Live ping display: always shows the latest measurement, outages appear about two seconds after a ping goes unanswered, and each monitor is probed independently at the configured interval."),
         ("1.5.0",
          "آماده‌سازی متن‌باز: ترجمه‌ی همه‌ی کامنت‌ها به انگلیسی، تست واحد برای آمار و تجزیه، اعتبارسنجی TLS فقط برای IP خام دور زده می‌شود، رفرش IP عمومی دستی/انتخابی (هر ۵ دقیقه)، کلیدهای UserDefaults متمرکز، شناسه‌ی پایدار نقاط نمودار، یکسان‌سازی تایم‌اوت، و فایل‌های CI/CONTRIBUTING/SECURITY.",
          "Open-source readiness: all code comments translated to English, unit tests for statistics/breakdown, TLS validation bypassed only for raw-IP targets, public-IP refresh now manual/opt-in (5-min cadence), centralized UserDefaults keys, stable chart-point identity, unified probe timeout, and CI/CONTRIBUTING/SECURITY files."),

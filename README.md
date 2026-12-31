@@ -25,8 +25,10 @@ NetICU answers that by monitoring several targets **simultaneously** and breakin
 - **Menu-bar gauge** — two live ping numbers, each tracking a monitor of your choice, colored by its own status.
 - **Dashboard** — overview of all monitors with charts and A–F quality grades.
 - **Server vs. network diagnosis** — distinguishes "my internet is bad" from "their server is slow."
-- **Per-monitor proxy** — route individual monitors through a local SOCKS5/HTTP proxy (macOS 14+), so you can compare direct vs. proxied reachability of the same host.
-- **Alert notifications** — get notified when a target's ping stays above a threshold (timeouts count too).
+- **Per-monitor proxy** — monitors connect directly by default and ignore the macOS system proxy; route individual monitors through a local SOCKS5/HTTP proxy (macOS 14+), so you can compare direct vs. proxied reachability of the same host.
+- **Automatic fault location** — one sentence that says whether the problem is your router, the domestic side, the international link, your proxy or a single server.
+- **Outage history** — start, end and length of every outage, a daily report per monitor, and CSV export. Kept on your Mac for 90 days.
+- **Alert notifications** — get notified when a target's ping stays above a threshold (timeouts count too) or the connection keeps dropping, and again when it recovers.
 - **Public & local IP display** — see at a glance when your IP changes.
 - **Recent logs, history clearing, quality-score calibration, drag-to-sort monitors.**
 
@@ -37,7 +39,7 @@ NetICU answers that by monitoring several targets **simultaneously** and breakin
 
 ## Installation
 
-Download `NetICU-1.5.0.zip` from the [Releases](https://github.com/aahonarmand/NetICU/releases) page, unzip it, and move `NetICU.app` to your Applications folder.
+Download `NetICU-1.6.0.zip` from the [Releases](https://github.com/aahonarmand/NetICU/releases) page, unzip it, and move `NetICU.app` to your Applications folder.
 
 > **First launch — "NetICU can't be opened":** the app is not yet notarized by Apple, so macOS Gatekeeper blocks it on first launch. To allow it:
 >
@@ -68,6 +70,9 @@ The project uses filesystem-synchronized groups (Xcode 16+), so any `.swift` fil
 | File | Role |
 |---|---|
 | `NetICUApp.swift` | App entry point, menu-bar gauge, settings window |
+| `Diagnosis.swift` | Fault location: zones, verdict rules, router check |
+| `OutageHistory.swift`, `OutageHistoryView.swift` | Outage records, daily report, CSV export |
+| `Alerts.swift` | Alert rules |
 | `Models.swift` | Data models, rolling-window statistics, calibration |
 | `PingEngine.swift` | Measurement engine (URLSession, proxy support) |
 | `MonitorViewModel.swift` | Monitoring loop, history, IP, notifications, sorting |
@@ -89,6 +94,9 @@ The project uses filesystem-synchronized groups (Xcode 16+), so any `.swift` fil
 
 | Version | Highlights |
 |---|---|
+| 1.6.0 | Automatic fault location, outage history with daily report and CSV export, more accurate score/loss/alerts/diagnosis, direct monitors ignore the system proxy |
+| 1.5.2 | Plain-HTTP (port 80) monitors work |
+| 1.5.1 | Live ping display, monitors probed independently |
 | 1.5.0 | Open-source readiness: English code comments throughout, unit tests (statistics, diagnosis, TLS gating), TLS validation bypassed only for raw-IP targets, manual/opt-in public-IP refresh, centralized UserDefaults keys, stable chart-point identity, unified probe timeout, CI workflow + CONTRIBUTING + SECURITY |
 | 1.4.1 | Code-quality release: full stats-window coverage at short intervals, session-leak fix, IP refresh stops with monitoring, thread-safe metrics collection, dead-code removal |
 | 1.4.0 | Fillable menu-bar gauge, quality calibration thresholds, outage chart-drop fix |
@@ -138,13 +146,15 @@ NetICU با مانیتورکردن **همزمان** چند مقصد به این 
 - **تجزیه‌ی زمان** — مراحل DNS / TCP / TLS / TTFB برای هر اندازه‌گیری.
 - **گِیج نوار منو** — دو عدد پینگ زنده، هر کدام برای یک مانیتور دلخواه، با رنگ وضعیت خودش.
 - **داشبورد** — نمای کلی همه‌ی مانیتورها با نمودار و درجه‌ی کیفیت A تا F.
-- **نوتیفیکیشن هشدار** — وقتی پینگ یک مقصد بیش از حد آستانه بالا بماند (تایم‌اوت هم حساب می‌شود) خبردار می‌شوی.
+- **تشخیص خودکار محل اختلال** — در یک جمله می‌گوید مشکل از مودم است، اینترنت داخلی، ارتباط بین‌الملل، پراکسی یا فقط یک سرور.
+- **تاریخچه‌ی قطعی‌ها** — زمان شروع، پایان و مدت هر قطعی، گزارش روزانه‌ی هر مانیتور و خروجی CSV. تا ۹۰ روز روی مک خودت نگه داشته می‌شود.
+- **نوتیفیکیشن هشدار** — وقتی پینگ یک مقصد بیش از حد آستانه بالا بماند (تایم‌اوت هم حساب می‌شود) یا اتصال مدام قطع و وصل شود خبردار می‌شوی، و وقتی به حالت عادی برگردد هم همین‌طور.
 - **نمایش IP عمومی و محلی** — تغییر IP را فوری می‌بینی. (برای حریم خصوصی، IP عمومی به‌صورت پیش‌فرض فقط با دکمه‌ی رفرش گرفته می‌شود؛ رفرش خودکار هر ۵ دقیقه را می‌توانی در تنظیمات روشن کنی.)
 - **لاگ‌های اخیر، پاک‌کردن تاریخچه، تنظیم فرمول امتیاز، و مرتب‌سازی مانیتورها با کشیدن.**
 
 ## نصب
 
-فایل `NetICU-1.5.0.zip` را از صفحه‌ی [Releases](https://github.com/aahonarmand/NetICU/releases) دانلود کن، از حالت فشرده خارج کن و `NetICU.app` را به پوشه‌ی Applications منتقل کن.
+فایل `NetICU-1.6.0.zip` را از صفحه‌ی [Releases](https://github.com/aahonarmand/NetICU/releases) دانلود کن، از حالت فشرده خارج کن و `NetICU.app` را به پوشه‌ی Applications منتقل کن.
 
 > **اجرای اول — پیام «NetICU can't be opened»:** چون اپ هنوز notarize نشده، Gatekeeper مک جلوی اجرای اول را می‌گیرد. راه حل:
 >

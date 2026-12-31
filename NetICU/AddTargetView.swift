@@ -9,6 +9,7 @@ struct AddTargetView: View {
     @State private var host: String
     @State private var portText: String
     @State private var isEnabled: Bool
+    @State private var zone: TargetZone?
     // Proxy
     @State private var proxyEnabled: Bool
     @State private var proxyType: ProxyType
@@ -27,6 +28,7 @@ struct AddTargetView: View {
         _host = State(initialValue: "")
         _portText = State(initialValue: "443")
         _isEnabled = State(initialValue: true)
+        _zone = State(initialValue: nil)
         _proxyEnabled = State(initialValue: false)
         _proxyType = State(initialValue: .http)
         _proxyHost = State(initialValue: "")
@@ -43,6 +45,7 @@ struct AddTargetView: View {
         _host = State(initialValue: existing.host)
         _portText = State(initialValue: String(existing.port))
         _isEnabled = State(initialValue: existing.isEnabled)
+        _zone = State(initialValue: existing.zone)
         _proxyEnabled = State(initialValue: existing.proxy?.isValid ?? false)
         _proxyType = State(initialValue: existing.proxy?.type ?? .http)
         _proxyHost = State(initialValue: existing.proxy?.host ?? "")
@@ -58,7 +61,7 @@ struct AddTargetView: View {
     private var trimmedProxyHost: String { proxyHost.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var isValid: Bool {
         guard !trimmedHost.isEmpty, (UInt16(portText) ?? 0) > 0 else { return false }
-        if proxyEnabled, !(!trimmedProxyHost.isEmpty && (UInt16(proxyPortText) ?? 0) > 0) {
+        if proxyEnabled, proxyType != .system, !(!trimmedProxyHost.isEmpty && (UInt16(proxyPortText) ?? 0) > 0) {
             return false
         }
         if alertEnabled, !((Double(alertThresholdText) ?? 0) > 0 && (Double(alertDurationText) ?? 0) > 0) {
@@ -78,6 +81,12 @@ struct AddTargetView: View {
                     TextField(loc.t("host"), text: $host, prompt: Text(loc.t("host_ph")))
                     TextField(loc.t("port"), text: $portText, prompt: Text("443"))
                     Toggle(loc.t("enabled"), isOn: $isEnabled)
+                    Picker(loc.t("zone"), selection: $zone) {
+                        Text(autoZoneLabel).tag(TargetZone?.none)
+                        Text(loc.t("zone_domestic")).tag(TargetZone?.some(.domestic))
+                        Text(loc.t("zone_international")).tag(TargetZone?.some(.international))
+                    }
+                    Text(loc.t("zone_help")).font(.caption2).foregroundStyle(.secondary)
                 }
                 Section {
                     Toggle(loc.t("use_proxy"), isOn: $proxyEnabled.animation())
@@ -87,9 +96,11 @@ struct AddTargetView: View {
                                 Text(t.label).tag(t)
                             }
                         }
-                        TextField(loc.t("proxy_host"), text: $proxyHost, prompt: Text("127.0.0.1"))
-                        TextField(loc.t("proxy_port"), text: $proxyPortText, prompt: Text("1080"))
-                        Text(loc.t("proxy_help"))
+                        if proxyType != .system {
+                            TextField(loc.t("proxy_host"), text: $proxyHost, prompt: Text("127.0.0.1"))
+                            TextField(loc.t("proxy_port"), text: $proxyPortText, prompt: Text("1080"))
+                        }
+                        Text(loc.t(proxyType == .system ? "proxy_system_help" : "proxy_help"))
                             .font(.caption2).foregroundStyle(.secondary)
                     }
                 } header: {
@@ -123,11 +134,18 @@ struct AddTargetView: View {
         .tint(Theme.accent)
     }
 
+    private var autoZoneLabel: String {
+        let guess = TargetZone.guess(host: trimmedHost)
+        return "\(loc.t("zone_auto")) (\(loc.t(guess == .domestic ? "zone_domestic" : "zone_international")))"
+    }
+
     private func save() {
         let port = UInt16(portText) ?? 443
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         var proxy: ProxyConfig? = nil
-        if proxyEnabled, !trimmedProxyHost.isEmpty, let pport = UInt16(proxyPortText), pport > 0 {
+        if proxyEnabled, proxyType == .system {
+            proxy = ProxyConfig(type: .system)
+        } else if proxyEnabled, !trimmedProxyHost.isEmpty, let pport = UInt16(proxyPortText), pport > 0 {
             proxy = ProxyConfig(type: proxyType, host: trimmedProxyHost, port: pport)
         }
         var alert: AlertRule? = nil
@@ -142,7 +160,8 @@ struct AddTargetView: View {
             port: port,
             isEnabled: isEnabled,
             proxy: proxy,
-            alert: alert
+            alert: alert,
+            zone: zone
         )
         onSave(target)
         dismiss()

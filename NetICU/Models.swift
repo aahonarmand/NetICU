@@ -25,7 +25,14 @@ enum DefaultsKey {
 /// Proxy type.
 enum ProxyType: String, Codable, CaseIterable, Sendable {
     case http, socks5
-    var label: String { self == .http ? "HTTP" : "SOCKS5" }
+    case system     // whatever proxy macOS is set to use
+    var label: String {
+        switch self {
+        case .http:   return "HTTP"
+        case .socks5: return "SOCKS5"
+        case .system: return "macOS system proxy"
+        }
+    }
 }
 
 /// Proxy configuration for a single monitor.
@@ -34,8 +41,10 @@ struct ProxyConfig: Codable, Hashable, Sendable {
     var host: String = ""
     var port: UInt16 = 0
 
-    var isValid: Bool { !host.trimmingCharacters(in: .whitespaces).isEmpty && port > 0 }
-    var display: String { "\(type.label) \(host):\(port)" }
+    var isValid: Bool {
+        type == .system || (!host.trimmingCharacters(in: .whitespaces).isEmpty && port > 0)
+    }
+    var display: String { type == .system ? type.label : "\(type.label) \(host):\(port)" }
 }
 
 /// Alert rule: send a notification if ping stays above a threshold for a given duration.
@@ -53,12 +62,15 @@ struct PingTarget: Identifiable, Codable, Hashable, Sendable {
     var isEnabled: Bool = true
     var proxy: ProxyConfig? = nil   // optional per-monitor proxy
     var alert: AlertRule? = nil     // optional per-monitor alert
+    var zone: TargetZone? = nil     // nil = guess from the host
 
     /// Full label for display.
     var displayHost: String { "\(host):\(port)" }
 
     /// Whether this monitor goes through a proxy.
     var usesProxy: Bool { proxy?.isValid == true }
+
+    var effectiveZone: TargetZone { zone ?? TargetZone.guess(host: host) }
 }
 
 // MARK: - A single measurement sample
@@ -68,6 +80,9 @@ struct PingSample: Identifiable, Hashable, Sendable {
     let id = UUID()
     let date: Date
     let rttMs: Double?   // round-trip time in milliseconds; nil means failure (packet loss)
+    /// Measurement rounds this probe stands for. A probe that takes 5 s at a 2 s interval
+    /// covers 3 rounds; counting it once would understate loss during outages.
+    var rounds: Int = 1
     var success: Bool { rttMs != nil }
 }
 
@@ -75,7 +90,7 @@ struct PingSample: Identifiable, Hashable, Sendable {
 
 /// Statistical summary over the recent window of samples.
 struct TargetStatistics {
-    var current: Double? = nil      // most recent successful ping
+    var current: Double? = nil      // latest ping; nil when the latest probe got no reply
     var average: Double? = nil
     var minimum: Double? = nil
     var maximum: Double? = nil
@@ -121,12 +136,13 @@ enum StatisticsCalculator {
 
         let successful = samples.compactMap { $0.rttMs }
 
-        // packet loss
-        let lost = samples.count - successful.count
-        stats.lossPercent = Double(lost) / Double(samples.count) * 100.0
+        // The latest result as is: falling back to the last successful ping would hide
+        // an outage until that ping left the statistics window.
+        stats.current = samples.last?.rttMs
+
+        stats.lossPercent = lossPercent(of: samples)
 
         if !successful.isEmpty {
-            stats.current = samples.last(where: { $0.success })?.rttMs
             stats.average = successful.reduce(0, +) / Double(successful.count)
             stats.minimum = successful.min()
             stats.maximum = successful.max()
@@ -139,6 +155,21 @@ enum StatisticsCalculator {
                                     lossPercent: stats.lossPercent,
                                     hasData: !successful.isEmpty)
         return stats
+    }
+
+    /// The worst of several monitors: one with no reply right now comes before any that
+    /// answers (the score covers two minutes, so it reacts late); then the lowest score.
+    static func worst(of values: [TargetStatistics]) -> TargetStatistics? {
+        func rank(_ s: TargetStatistics) -> Int { s.current == nil ? -1 : s.score }
+        return values.filter { $0.sampleCount > 0 }.min { rank($0) < rank($1) }
+    }
+
+    /// Share of measurement rounds that got no reply.
+    static func lossPercent(of samples: [PingSample]) -> Double {
+        let total = samples.reduce(0) { $0 + $1.rounds }
+        guard total > 0 else { return 0 }
+        let lost = samples.reduce(0) { $0 + ($1.success ? 0 : $1.rounds) }
+        return Double(lost) / Double(total) * 100.0
     }
 
     /// Percentile p (0 to 1) of the values.
@@ -175,7 +206,15 @@ enum StatisticsCalculator {
         let wo = Calibration.weightLoss
         let sum = max(1, wl + wj + wo)
         let combined = (wl * latencyScore + wj * jitterScore + wo * lossScore) / sum
-        return Int(combined.rounded())
+        return Int(min(combined, lossCap(lossPercent)).rounded())
+    }
+
+    /// Highest score possible at this loss, so fast replies can't hide an outage:
+    /// 100 without loss, 40 at the "bad loss" setting, 0 when nothing answers.
+    static func lossCap(_ lossPercent: Double) -> Double {
+        let worst = Calibration.lossWorst
+        if lossPercent <= worst { return 100 - 60 * max(0, lossPercent) / worst }
+        return 40 * max(0, 100 - lossPercent) / max(1, 100 - worst)
     }
 
     /// Latency sub-score (0–100) using the calibrated thresholds — for independent coloring.
@@ -243,6 +282,13 @@ struct PingBreakdown: Sendable {
     var tlsMs: Double? = nil    // TLS handshake
     var ttfbMs: Double? = nil   // time to the server's first response byte
     var date: Date = Date()
+    /// Values from the last request that opened a new connection. Only numbers from the same
+    /// request may be compared with each other.
+    var setup: Setup? = nil
+
+    struct Setup: Sendable { var dnsMs: Double?; var tcpMs: Double?; var ttfbMs: Double? }
+
+    private var ownSetup: Setup { Setup(dnsMs: dnsMs, tcpMs: tcpMs, ttfbMs: ttfbMs) }
 
     var hasAny: Bool { dnsMs != nil || tcpMs != nil || tlsMs != nil || ttfbMs != nil }
 
@@ -253,17 +299,27 @@ struct PingBreakdown: Sendable {
             tcpMs:  new.tcpMs  ?? tcpMs,
             tlsMs:  new.tlsMs  ?? tlsMs,
             ttfbMs: new.ttfbMs ?? ttfbMs,
-            date:   new.date
+            date:   new.date,
+            setup:  new.tcpMs != nil ? new.ownSetup : (setup ?? (tcpMs != nil ? ownSetup : nil))
         )
     }
 
     /// Rough bottleneck diagnosis: is the problem the server, the network, or DNS?
     enum Bottleneck { case server, network, dns, none }
 
+    /// The response time has moved since the connection was opened, so its TCP time no longer
+    /// describes the network and a new connection is needed for a diagnosis.
+    var isSetupStale: Bool {
+        guard let old = setup?.ttfbMs, let now = ttfbMs else { return false }
+        return abs(now - old) > 50 && max(now, old) > min(now, old) * 1.5
+    }
+
     var bottleneck: Bottleneck {
-        guard let ttfb = ttfbMs else { return .none }
-        if let dns = dnsMs, dns > 120, dns >= ttfb { return .dns }
-        if let tcp = tcpMs {
+        guard !isSetupStale else { return .none }
+        let measured = setup ?? ownSetup
+        guard let ttfb = measured.ttfbMs else { return .none }
+        if let dns = measured.dnsMs, dns > 120, dns >= ttfb { return .dns }
+        if let tcp = measured.tcpMs {
             // TCP ≈ one network round trip; the excess of TTFB is server processing time.
             let serverThink = ttfb - tcp
             if ttfb > tcp * 1.5 && serverThink > 80 { return .server }

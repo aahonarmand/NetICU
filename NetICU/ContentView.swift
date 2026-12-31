@@ -3,6 +3,7 @@ import AppKit
 
 enum SidebarItem: Hashable {
     case dashboard
+    case outages
     case target(UUID)
 }
 
@@ -56,6 +57,8 @@ struct ContentView: View {
 
             Label(loc.t("dashboard"), systemImage: "square.grid.2x2.fill")
                 .tag(SidebarItem.dashboard)
+            Label(loc.t("outage_history"), systemImage: "clock.arrow.circlepath")
+                .tag(SidebarItem.outages)
 
             Section(loc.t("monitors")) {
                 ForEach(vm.sortedTargets) { target in
@@ -153,6 +156,8 @@ struct ContentView: View {
         switch selection {
         case .dashboard, .none:
             DashboardView(onSelect: { id in selection = .target(id) })
+        case .outages:
+            OutageHistoryView(store: vm.outages)
         case .target(let id):
             if let target = vm.targets.first(where: { $0.id == id }) {
                 TargetDetailView(target: target).id(target.id)

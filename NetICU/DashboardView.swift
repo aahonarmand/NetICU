@@ -11,6 +11,7 @@ struct DashboardView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
+                VerdictCard(verdict: vm.verdict)
                 topRow
                 LazyVGrid(columns: columns, spacing: 14) {
                     ForEach(vm.sortedTargets) { target in

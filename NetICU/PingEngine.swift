@@ -31,13 +31,30 @@ actor PingEngine {
             return (PingSample(date: Date(), rttMs: nil), nil)
         }
 
+        let req = makeRequest(url, timeout: Double(timeoutMs) / 1000.0)
+        return await measure(req, session: session(for: proxy))
+    }
+
+    /// Timing of one request on a brand-new connection (DNS, TCP and TLS included), used only
+    /// for the diagnosis. nil if it fails.
+    func freshBreakdown(host: String, port: UInt16, proxy: ProxyConfig? = nil) async -> PingBreakdown? {
+        guard let url = makeURL(host: host, port: port) else { return nil }
+        let req = makeRequest(url, timeout: ProbeTimeout.seconds)
+        let session = PingEngine.makeSession(proxy: proxy)
+        defer { session.finishTasksAndInvalidate() }
+        return await measure(req, session: session).breakdown
+    }
+
+    private func makeRequest(_ url: URL, timeout: Double) -> URLRequest {
         var req = URLRequest(url: url)
         req.httpMethod = "HEAD"
         req.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-        req.timeoutInterval = Double(timeoutMs) / 1000.0
+        req.timeoutInterval = timeout
         req.setValue("NetICU/\(AppInfo.version)", forHTTPHeaderField: "User-Agent")
+        return req
+    }
 
-        let session = session(for: proxy)
+    private func measure(_ req: URLRequest, session: URLSession) async -> (sample: PingSample, breakdown: PingBreakdown?) {
         let collector = MetricsCollector()
         let start = DispatchTime.now()
         do {
@@ -66,7 +83,9 @@ actor PingEngine {
         cfg.timeoutIntervalForRequest = ProbeTimeout.seconds
         cfg.timeoutIntervalForResource = ProbeTimeout.seconds
         cfg.waitsForConnectivity = false
-        if let proxy, proxy.isValid {
+        if let proxy, proxy.isValid, proxy.type == .system {
+            // Leave the configuration alone: URLSession follows the macOS proxy settings.
+        } else if let proxy, proxy.isValid {
             // On macOS 14+ we use the modern Network API, which properly supports
             // SOCKS5 and HTTP; on older versions we fall back to the legacy dictionary.
             if #available(macOS 14.0, *), let nwPort = NWEndpoint.Port(rawValue: proxy.port) {
@@ -74,12 +93,15 @@ actor PingEngine {
                 let pc: ProxyConfiguration
                 switch proxy.type {
                 case .socks5: pc = ProxyConfiguration(socksv5Proxy: endpoint)
-                case .http:   pc = ProxyConfiguration(httpCONNECTProxy: endpoint)
+                case .http, .system: pc = ProxyConfiguration(httpCONNECTProxy: endpoint)
                 }
                 cfg.proxyConfigurations = [pc]
             } else {
                 cfg.connectionProxyDictionary = PingEngine.proxyDictionary(proxy)
             }
+        } else {
+            // Direct: an empty dictionary makes URLSession ignore the macOS proxy settings.
+            cfg.connectionProxyDictionary = [:]
         }
         return URLSession(configuration: cfg, delegate: ProbeTrustDelegate(), delegateQueue: nil)
     }
@@ -96,6 +118,8 @@ actor PingEngine {
                 kCFNetworkProxiesHTTPSProxy as String: p.host,
                 kCFNetworkProxiesHTTPSPort as String: port,
             ]
+        case .system:
+            return [:]
         case .socks5:
             return [
                 kCFNetworkProxiesSOCKSEnable as String: 1,
@@ -169,6 +193,16 @@ private final class MetricsCollector: NSObject, URLSessionTaskDelegate {
         lock.lock()
         collected = metrics
         lock.unlock()
+    }
+
+    /// Plain-HTTP targets are measured on their own first reply. Most servers answer port 80
+    /// with a redirect to HTTPS, and following it would measure (or fail on) another server/port.
+    nonisolated func urlSession(_ session: URLSession, task: URLSessionTask,
+                                willPerformHTTPRedirection response: HTTPURLResponse,
+                                newRequest request: URLRequest,
+                                completionHandler: @escaping (URLRequest?) -> Void) {
+        let isPlainHTTP = task.originalRequest?.url?.scheme?.lowercased() == "http"
+        completionHandler(isPlainHTTP ? nil : request)
     }
 
     func breakdown() -> PingBreakdown? {
